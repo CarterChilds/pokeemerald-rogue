@@ -1,0 +1,21 @@
+#ifndef GUARD_ROGUE_CHAMPIONS_H
+#define GUARD_ROGUE_CHAMPIONS_H
+
+#include "global.h"
+
+// Set TRUE while a Champions-mode battle is being set up / fought, so that
+// engine gates (mega evolution, battle gimmicks) know to always allow them.
+extern bool8 gChampionsModeActive;
+
+// Boot entry: replaces the normal title/intro path (see ld_script_modern.ld).
+void CB2_InitChampionsMenu(void);
+
+// Generates a full team of 6 distinct, fully-built level-50 mons into `out6`
+// (Species Clause + Item Clause enforced). Defined in Milestone 2.
+void Champions_GenerateTeam(struct Pokemon *out6);
+
+// Launches the doubles AI battle using gPlayerParty / gEnemyParty as already
+// populated, and arranges to return to the menu. Defined in Milestone 1.
+void Champions_StartBattle(void);
+
+#endif // GUARD_ROGUE_CHAMPIONS_H
