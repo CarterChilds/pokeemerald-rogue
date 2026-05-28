@@ -61,6 +61,7 @@
 #include "rogue_adventurepaths.h"
 #include "rogue_battlehud.h"
 #include "rogue_campaign.h"
+#include "rogue_champions.h"
 #include "rogue_charms.h"
 #include "rogue_controller.h"
 #include "rogue_debug.h"
@@ -2779,6 +2780,8 @@ bool8 Rogue_IsItemEnabled(u16 itemId)
 
 bool8 IsMegaEvolutionEnabled(void)
 {
+    if (gChampionsModeActive)
+        return TRUE;
 #if TESTING && defined(ROGUE_EXPANSION)
     // todo - once we have Rogue specific tests, should come up with a good way to make this testable
     return TRUE;
@@ -6633,6 +6636,9 @@ static void UNUSED TempRestoreEnemyTeam()
 
 static bool8 AllowBattleGimics(u16 trainerNum, bool8 keyBattlesOnly)
 {
+    if(gChampionsModeActive)
+        return TRUE;
+
     if(Rogue_IsRunActive())
     {
         // Always enable for key trainer
