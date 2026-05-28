@@ -27,9 +27,12 @@
 #include "constants/abilities.h"
 #include "constants/species.h"
 #include "constants/battle_frontier.h"
+#include "random.h"
+#include "gba/isagbprint.h"
 #include "rogue_controller.h"
 #include "rogue_save.h"
 #include "rogue_champions.h"
+#include "rogue_champions_data.h"
 
 bool8 gChampionsModeActive = FALSE;
 
@@ -71,7 +74,7 @@ static void Task_MenuFadeIn(u8 taskId);
 static void Task_MenuInput(u8 taskId);
 static void DrawMenuRows(void);
 static void HighlightRow(u8 index);
-static void BuildHardcodedTeams(void);
+static void Champions_PrepareAutoTeams(void);
 static void CB2_ResultScreen(void);
 
 static void ChampionsMenu_RunInit(void)
@@ -207,15 +210,14 @@ static void Task_MenuInput(u8 taskId)
         switch (selection)
         {
         case CHAMPIONS_MENU_BATTLE:
-            BuildHardcodedTeams();
+            Champions_PrepareAutoTeams();
             Champions_StartBattle();
             return;
         }
     }
 }
 
-static void BuildHardcodedMon(struct Pokemon *mon, u16 species, u16 item,
-                              u16 m0, u16 m1, u16 m2, u16 m3, u16 ability, u8 nature)
+static void BuildMonFromSet(struct Pokemon *mon, const struct ChampionsMonSet *s)
 {
     struct RoguePokemonCompetitiveSet set;
     struct RoguePokemonCompetitiveSetRules rules;
@@ -225,50 +227,112 @@ static void BuildHardcodedMon(struct Pokemon *mon, u16 species, u16 item,
     memset(&set, 0, sizeof(set));
     memset(&rules, 0, sizeof(rules));
 
-    CreateMon(mon, species, 50, USE_RANDOM_IVS, FALSE, 0, OT_ID_RANDOM_NO_SHINY, 0);
+    CreateMon(mon, s->species, 50, USE_RANDOM_IVS, FALSE, 0, OT_ID_RANDOM_NO_SHINY, 0);
+
     for (i = 0; i < NUM_STATS; i++)
         SetMonData(mon, MON_DATA_HP_IV + i, &iv);
 
-    set.moves[0] = m0; set.moves[1] = m1; set.moves[2] = m2; set.moves[3] = m3;
-    set.heldItem = item;
-    set.ability = ability;
-    set.nature = nature;
-
-    Rogue_ApplyMonCompetitiveSet(mon, 50, &set, &rules);
-    CalculateMonStats(mon);
-}
-
-static void BuildHardcodedTeams(void)
-{
-    u8 i;
-    for (i = 0; i < PARTY_SIZE; i++)
+    // ChampionsMonSet.evs is in Showdown order { HP, Atk, Def, SpAtk, SpDef, Speed },
+    // but the MON_DATA_*_EV enum (= STAT_*) order is { HP, Atk, Def, Speed, SpAtk, SpDef }.
+    // Map index-by-index so the spreads land on the intended stats.
     {
-        ZeroMonData(&gPlayerParty[i]);
-        ZeroMonData(&gEnemyParty[i]);
+        static const u8 sEvSlotToStat[NUM_STATS] =
+        {
+            STAT_HP, STAT_ATK, STAT_DEF, STAT_SPATK, STAT_SPDEF, STAT_SPEED,
+        };
+        for (i = 0; i < NUM_STATS; i++)
+        {
+            u8 ev = s->evs[i];
+            SetMonData(mon, MON_DATA_HP_EV + sEvSlotToStat[i], &ev);
+        }
     }
 
-    // Player: 4 mons, one Mega (Venusaur).
-    BuildHardcodedMon(&gPlayerParty[0], SPECIES_VENUSAUR, ITEM_VENUSAURITE,
-        MOVE_SLUDGE_BOMB, MOVE_GIGA_DRAIN, MOVE_PROTECT, MOVE_SLEEP_POWDER, ABILITY_OVERGROW, NATURE_MODEST);
-    BuildHardcodedMon(&gPlayerParty[1], SPECIES_GARCHOMP, ITEM_LIFE_ORB,
-        MOVE_EARTHQUAKE, MOVE_DRAGON_CLAW, MOVE_PROTECT, MOVE_ROCK_SLIDE, ABILITY_ROUGH_SKIN, NATURE_JOLLY);
-    BuildHardcodedMon(&gPlayerParty[2], SPECIES_ROTOM_HEAT, ITEM_SITRUS_BERRY,
-        MOVE_OVERHEAT, MOVE_THUNDERBOLT, MOVE_PROTECT, MOVE_NASTY_PLOT, ABILITY_LEVITATE, NATURE_TIMID);
-    BuildHardcodedMon(&gPlayerParty[3], SPECIES_AMOONGUSS, ITEM_LEFTOVERS,
-        MOVE_SPORE, MOVE_RAGE_POWDER, MOVE_POLLEN_PUFF, MOVE_PROTECT, ABILITY_REGENERATOR, NATURE_CALM);
+    for (i = 0; i < MAX_MON_MOVES; i++)
+        set.moves[i] = s->moves[i];
+    set.heldItem = s->heldItem;
+    set.ability = s->ability;
+    set.nature = s->nature;
 
-    // Opponent: 4 mons, one Mega (Gardevoir).
-    BuildHardcodedMon(&gEnemyParty[0], SPECIES_GARDEVOIR, ITEM_GARDEVOIRITE,
-        MOVE_PSYCHIC, MOVE_DAZZLING_GLEAM, MOVE_PROTECT, MOVE_TRICK_ROOM, ABILITY_TRACE, NATURE_MODEST);
-    BuildHardcodedMon(&gEnemyParty[1], SPECIES_LANDORUS_THERIAN, ITEM_ASSAULT_VEST,
-        MOVE_EARTHQUAKE, MOVE_ROCK_SLIDE, MOVE_U_TURN, MOVE_SUPERPOWER, ABILITY_INTIMIDATE, NATURE_ADAMANT);
-    BuildHardcodedMon(&gEnemyParty[2], SPECIES_HEATRAN, ITEM_SHUCA_BERRY,
-        MOVE_HEAT_WAVE, MOVE_EARTH_POWER, MOVE_PROTECT, MOVE_FLASH_CANNON, ABILITY_FLASH_FIRE, NATURE_MODEST);
-    BuildHardcodedMon(&gEnemyParty[3], SPECIES_TYRANITAR, ITEM_CHOPLE_BERRY,
-        MOVE_ROCK_SLIDE, MOVE_CRUNCH, MOVE_PROTECT, MOVE_EARTHQUAKE, ABILITY_SAND_STREAM, NATURE_ADAMANT);
+    Rogue_ApplyMonCompetitiveSet(mon, 50, &set, &rules);
+    CalculateMonStats(mon); // refresh stats after EV/IV writes
+}
+
+void Champions_GenerateTeam(struct Pokemon *out6)
+{
+    u8 chosen[6];
+    u8 count = 0;
+    u8 attempts = 0;
+    u8 i, j;
+
+    while (count < 6 && attempts < 200)
+    {
+        u8 idx = Random() % CHAMPIONS_SET_COUNT;
+        bool8 ok = TRUE;
+        attempts++;
+
+        for (i = 0; i < count; i++)
+        {
+            if (gChampionsSets[chosen[i]].species == gChampionsSets[idx].species)
+                ok = FALSE;
+            if (gChampionsSets[chosen[i]].heldItem == gChampionsSets[idx].heldItem)
+                ok = FALSE;
+        }
+        if (ok)
+            chosen[count++] = idx;
+    }
+
+    for (j = 0; j < 6; j++)
+    {
+        ZeroMonData(&out6[j]);
+        if (j < count)
+            BuildMonFromSet(&out6[j], &gChampionsSets[chosen[j]]);
+    }
+}
+
+#if defined(ROGUE_DEBUG)
+static void Champions_AssertTeamValid(struct Pokemon *party, u8 n)
+{
+    u8 i, j;
+    for (i = 0; i < n; i++)
+    {
+        u16 sp = GetMonData(&party[i], MON_DATA_SPECIES);
+        u16 it = GetMonData(&party[i], MON_DATA_HELD_ITEM);
+        u8 lvl = GetMonData(&party[i], MON_DATA_LEVEL);
+        AGB_ASSERT(lvl == 50);
+        for (j = i + 1; j < n; j++)
+        {
+            AGB_ASSERT(sp != GetMonData(&party[j], MON_DATA_SPECIES));
+            if (it != ITEM_NONE)
+                AGB_ASSERT(it != GetMonData(&party[j], MON_DATA_HELD_ITEM));
+        }
+    }
+}
+#else
+#define Champions_AssertTeamValid(party, n) ((void)0)
+#endif
+
+static void Champions_PrepareAutoTeams(void)
+{
+    struct Pokemon temp[6];
+    u8 i;
+
+    Champions_GenerateTeam(temp);
+    for (i = 0; i < PARTY_SIZE; i++)
+        ZeroMonData(&gPlayerParty[i]);
+    for (i = 0; i < 4; i++)
+        CopyMon(&gPlayerParty[i], &temp[i], sizeof(struct Pokemon));
+
+    Champions_GenerateTeam(temp);
+    for (i = 0; i < PARTY_SIZE; i++)
+        ZeroMonData(&gEnemyParty[i]);
+    for (i = 0; i < 4; i++)
+        CopyMon(&gEnemyParty[i], &temp[i], sizeof(struct Pokemon));
 
     CalculatePlayerPartyCount();
     CalculateEnemyPartyCount();
+
+    Champions_AssertTeamValid(gPlayerParty, 4);
+    Champions_AssertTeamValid(gEnemyParty, 4);
 }
 
 void Champions_StartBattle(void)
