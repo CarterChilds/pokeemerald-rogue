@@ -37,6 +37,8 @@
 #include "constants/trainers.h"
 #include "constants/event_objects.h"
 #include "constants/moves.h"
+#include "constants/songs.h"
+#include "sound.h"
 
 #include "rogue_baked.h"
 #include "rogue_champions.h"
@@ -2175,9 +2177,9 @@ void DoSpecialTrainerBattle(void)
         break;
     case SPECIAL_BATTLE_CHAMPIONS:
         gBattleTypeFlags = BATTLE_TYPE_TRAINER | BATTLE_TYPE_DOUBLE;
-        gBattleScripting.specialTrainerBattleType = SPECIAL_BATTLE_CHAMPIONS;
         BattleSetup_ConfigureAutomationTrainerBattle();
         gMain.savedCallback = CB2_ChampionsBattleEnd;
+        PlayBGM(MUS_VS_TRAINER);
         SetMainCallback2(CB2_InitBattle);
         break;
     case SPECIAL_BATTLE_MULTI:

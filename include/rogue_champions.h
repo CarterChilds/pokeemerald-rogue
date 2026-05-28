@@ -14,8 +14,9 @@ void CB2_InitChampionsMenu(void);
 // (Species Clause + Item Clause enforced). Defined in Milestone 2.
 void Champions_GenerateTeam(struct Pokemon *out6);
 
-// Launches the doubles AI battle using gPlayerParty / gEnemyParty as already
-// populated, and arranges to return to the menu. Defined in Milestone 1.
+// Launches the doubles AI battle using the gPlayerParty / gEnemyParty that the
+// caller has already populated (e.g. BuildHardcodedTeams), and arranges to
+// return to the menu afterwards. Defined in Milestone 1.
 void Champions_StartBattle(void);
 
 // Invoked (via CB2_ChampionsBattleEnd in battle_tower.c) once the battle ends;

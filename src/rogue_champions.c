@@ -316,6 +316,10 @@ static void CB2_ResultScreen(void)
         ResetTasks();
         ResetSpriteData();
         SetGpuReg(REG_OFFSET_DISPCNT, DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP);
+        SetGpuReg(REG_OFFSET_BLDCNT, 0);
+        SetGpuReg(REG_OFFSET_BLDY, 0);
+        SetGpuReg(REG_OFFSET_WININ, 0);
+        SetGpuReg(REG_OFFSET_WINOUT, 0);
         ShowBg(0);
         ShowBg(1);
         gMain.state++;
