@@ -2042,6 +2042,12 @@ u8 CreateNPCTrainerPartyFromTrainer(struct Pokemon *party, u16 trainerNum, const
                 return CalculateEnemyPartyCount();
             }
 #endif
+            if(gBattleScripting.specialTrainerBattleType == SPECIAL_BATTLE_CHAMPIONS)
+            {
+                Rogue_Battle_StartTrainerBattle();
+        		Rogue_Battle_TrainerTeamReady();
+                return CalculateEnemyPartyCount();
+            }
 #ifdef ROGUE_DEBUG
             if(gBattleScripting.specialTrainerBattleType == SPECIAL_BATTLE_AUTOMATION)
             {
