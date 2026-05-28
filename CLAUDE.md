@@ -7,10 +7,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A GBA ROM hack: **pokeemerald-rogue** (Pokabbie's fork), a doubles-format roguelike layered on top of a decompilation chain:
 
 ```
-pret/pokeemerald  →  rh-hideout/pokeemerald-expansion  →  Pokabbie/pokeemerald-rogue  →  this repo (EX / expansion-dev branch)
+pret/pokeemerald  →  rh-hideout/pokeemerald-expansion  →  Pokabbie/pokeemerald-rogue  →  CarterChilds/pokeemerald-rogue (this fork)
 ```
 
 So the codebase is the full Emerald C decomp + the expansion battle/species engine (Gen 1–9) + a Rogue gameplay layer on top. Most C in `src/` and `include/` is upstream decomp/expansion code; the Rogue-specific code lives in the `src/rogue_*.c` / `include/rogue_*.h` files (see Architecture).
+
+The end goal of this fork is a doubles-format roguelike using the **Pokémon Champions** roster (Regulation M-A): trim the species list to that roster (`P_FAMILY_*` in `include/config/species_enabled.h`), force doubles battles, and tune the procedural team-builder/AI for it.
+
+## Git & upstream
+
+- `origin` → `CarterChilds/pokeemerald-rogue` (this fork — push work here).
+- `upstream` → `Pokabbie/pokeemerald-rogue` (read-only; pull Pokabbie's updates from here).
+- Work lives on **`main`**, based on the stable **`EX-v2.1`** release tag (not the moving `expansion-dev` HEAD).
+- Pull upstream updates with `git fetch upstream` then merge the desired tag/branch (e.g. `git merge upstream/EX-v2.1`) into `main`, then rebuild.
+- The initial `macOS build fixes` commit is self-contained and could be PR'd back to upstream.
 
 ## Build & test
 
