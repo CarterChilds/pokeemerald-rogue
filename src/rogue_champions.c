@@ -44,6 +44,8 @@ enum {
 #define WIN_TITLE 0
 #define WIN_MENU  1
 
+#define CHAMPIONS_PARTY_SIZE 4  // mons brought into battle (chosen from a generated 6)
+
 static const struct BgTemplate sChampionsBgTemplates[] =
 {
     { .bg = 1, .charBaseIndex = 1, .mapBaseIndex = 30, .screenSize = 0, .paletteMode = 0, .priority = 0, .baseTile = 0 },
@@ -319,20 +321,20 @@ static void Champions_PrepareAutoTeams(void)
     Champions_GenerateTeam(temp);
     for (i = 0; i < PARTY_SIZE; i++)
         ZeroMonData(&gPlayerParty[i]);
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < CHAMPIONS_PARTY_SIZE; i++)
         CopyMon(&gPlayerParty[i], &temp[i], sizeof(struct Pokemon));
 
     Champions_GenerateTeam(temp);
     for (i = 0; i < PARTY_SIZE; i++)
         ZeroMonData(&gEnemyParty[i]);
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < CHAMPIONS_PARTY_SIZE; i++)
         CopyMon(&gEnemyParty[i], &temp[i], sizeof(struct Pokemon));
 
     CalculatePlayerPartyCount();
     CalculateEnemyPartyCount();
 
-    Champions_AssertTeamValid(gPlayerParty, 4);
-    Champions_AssertTeamValid(gEnemyParty, 4);
+    Champions_AssertTeamValid(gPlayerParty, CHAMPIONS_PARTY_SIZE);
+    Champions_AssertTeamValid(gEnemyParty, CHAMPIONS_PARTY_SIZE);
 }
 
 void Champions_StartBattle(void)

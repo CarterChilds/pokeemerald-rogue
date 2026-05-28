@@ -15,7 +15,7 @@ void CB2_InitChampionsMenu(void);
 void Champions_GenerateTeam(struct Pokemon *out6);
 
 // Launches the doubles AI battle using the gPlayerParty / gEnemyParty that the
-// caller has already populated (e.g. BuildHardcodedTeams), and arranges to
+// caller has already populated (e.g. Champions_PrepareAutoTeams), and arranges to
 // return to the menu afterwards. Defined in Milestone 1.
 void Champions_StartBattle(void);
 
