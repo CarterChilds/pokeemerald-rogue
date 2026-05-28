@@ -11,6 +11,7 @@
 #include "text_window.h"
 #include "menu.h"
 #include "window.h"
+#include "string_util.h"
 #include "save.h"
 #include "load_save.h"
 #include "new_game.h"
@@ -80,6 +81,8 @@ static void HighlightRow(u8 index);
 static void Champions_PrepareAutoTeams(void);
 static void CB2_ResultScreen(void);
 
+static const u8 sText_DefaultPlayerName[] = _("PLAYER");
+
 static void ChampionsMenu_RunInit(void)
 {
     SetSaveBlocksPointers(GetSaveBlocksPointersBaseOffset());
@@ -89,6 +92,11 @@ static void ChampionsMenu_RunInit(void)
     // We don't care about persistence for a battle sim; always set defaults so
     // options (text speed, sound, battle scene) are sane and text renders.
     Sav2_ClearSetDefault();
+    // Sav2_ClearSetDefault zeroes the player name without an EOS terminator. Any
+    // battle text that expands the player's trainer name (e.g. the Mega Evolution
+    // "...reacting to {name}'s Mega Ring!" message) would otherwise read past the
+    // buffer and hang the text printer, so set a real terminated name here.
+    StringCopy(gSaveBlock2Ptr->playerName, sText_DefaultPlayerName);
     SetPokemonCryStereo(gSaveBlock2Ptr->optionsSound);
     InitHeap(gHeap, HEAP_SIZE);
 }
