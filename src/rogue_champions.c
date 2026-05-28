@@ -20,6 +20,7 @@
 #include "battle.h"
 #include "battle_tower.h"
 #include "pokemon.h"
+#include "item.h"
 #include "event_data.h"
 #include "constants/battle.h"
 #include "constants/items.h"
@@ -340,6 +341,10 @@ static void Champions_PrepareAutoTeams(void)
 void Champions_StartBattle(void)
 {
     gChampionsModeActive = TRUE;
+    // The player's in-battle Mega trigger (CanMegaEvolve) requires the Mega Ring
+    // in the bag; our boot-to-menu battles start with an empty bag, so grant it.
+    if (!CheckBagHasItem(ITEM_MEGA_RING, 1))
+        AddBagItem(ITEM_MEGA_RING, 1);
     gSpecialVar_0x8004 = SPECIAL_BATTLE_CHAMPIONS;
     DoSpecialTrainerBattle();
 }
