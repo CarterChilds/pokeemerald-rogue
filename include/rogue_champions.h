@@ -18,4 +18,8 @@ void Champions_GenerateTeam(struct Pokemon *out6);
 // populated, and arranges to return to the menu. Defined in Milestone 1.
 void Champions_StartBattle(void);
 
+// Invoked (via CB2_ChampionsBattleEnd in battle_tower.c) once the battle ends;
+// reads gBattleOutcome and shows the result screen. Defined in Milestone 1.
+void Champions_OnBattleEnd(void);
+
 #endif // GUARD_ROGUE_CHAMPIONS_H

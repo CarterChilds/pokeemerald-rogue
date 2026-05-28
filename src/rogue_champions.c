@@ -17,6 +17,17 @@
 #include "sound.h"
 #include "gba/m4a_internal.h"
 #include "constants/rgb.h"
+#include "battle.h"
+#include "battle_tower.h"
+#include "pokemon.h"
+#include "event_data.h"
+#include "constants/battle.h"
+#include "constants/items.h"
+#include "constants/moves.h"
+#include "constants/abilities.h"
+#include "constants/species.h"
+#include "constants/battle_frontier.h"
+#include "rogue_controller.h"
 #include "rogue_save.h"
 #include "rogue_champions.h"
 
@@ -60,6 +71,8 @@ static void Task_MenuFadeIn(u8 taskId);
 static void Task_MenuInput(u8 taskId);
 static void DrawMenuRows(void);
 static void HighlightRow(u8 index);
+static void BuildHardcodedTeams(void);
+static void CB2_ResultScreen(void);
 
 static void ChampionsMenu_RunInit(void)
 {
@@ -194,8 +207,132 @@ static void Task_MenuInput(u8 taskId)
         switch (selection)
         {
         case CHAMPIONS_MENU_BATTLE:
-            // Milestone 1 wires this to the battle flow.
-            break;
+            BuildHardcodedTeams();
+            Champions_StartBattle();
+            return;
         }
+    }
+}
+
+static void BuildHardcodedMon(struct Pokemon *mon, u16 species, u16 item,
+                              u16 m0, u16 m1, u16 m2, u16 m3, u16 ability, u8 nature)
+{
+    struct RoguePokemonCompetitiveSet set;
+    struct RoguePokemonCompetitiveSetRules rules;
+    u8 i;
+    u8 iv = 31;
+
+    memset(&set, 0, sizeof(set));
+    memset(&rules, 0, sizeof(rules));
+
+    CreateMon(mon, species, 50, USE_RANDOM_IVS, FALSE, 0, OT_ID_RANDOM_NO_SHINY, 0);
+    for (i = 0; i < NUM_STATS; i++)
+        SetMonData(mon, MON_DATA_HP_IV + i, &iv);
+
+    set.moves[0] = m0; set.moves[1] = m1; set.moves[2] = m2; set.moves[3] = m3;
+    set.heldItem = item;
+    set.ability = ability;
+    set.nature = nature;
+
+    Rogue_ApplyMonCompetitiveSet(mon, 50, &set, &rules);
+    CalculateMonStats(mon);
+}
+
+static void BuildHardcodedTeams(void)
+{
+    u8 i;
+    for (i = 0; i < PARTY_SIZE; i++)
+    {
+        ZeroMonData(&gPlayerParty[i]);
+        ZeroMonData(&gEnemyParty[i]);
+    }
+
+    // Player: 4 mons, one Mega (Venusaur).
+    BuildHardcodedMon(&gPlayerParty[0], SPECIES_VENUSAUR, ITEM_VENUSAURITE,
+        MOVE_SLUDGE_BOMB, MOVE_GIGA_DRAIN, MOVE_PROTECT, MOVE_SLEEP_POWDER, ABILITY_OVERGROW, NATURE_MODEST);
+    BuildHardcodedMon(&gPlayerParty[1], SPECIES_GARCHOMP, ITEM_LIFE_ORB,
+        MOVE_EARTHQUAKE, MOVE_DRAGON_CLAW, MOVE_PROTECT, MOVE_ROCK_SLIDE, ABILITY_ROUGH_SKIN, NATURE_JOLLY);
+    BuildHardcodedMon(&gPlayerParty[2], SPECIES_ROTOM_HEAT, ITEM_SITRUS_BERRY,
+        MOVE_OVERHEAT, MOVE_THUNDERBOLT, MOVE_PROTECT, MOVE_NASTY_PLOT, ABILITY_LEVITATE, NATURE_TIMID);
+    BuildHardcodedMon(&gPlayerParty[3], SPECIES_AMOONGUSS, ITEM_LEFTOVERS,
+        MOVE_SPORE, MOVE_RAGE_POWDER, MOVE_POLLEN_PUFF, MOVE_PROTECT, ABILITY_REGENERATOR, NATURE_CALM);
+
+    // Opponent: 4 mons, one Mega (Gardevoir).
+    BuildHardcodedMon(&gEnemyParty[0], SPECIES_GARDEVOIR, ITEM_GARDEVOIRITE,
+        MOVE_PSYCHIC, MOVE_DAZZLING_GLEAM, MOVE_PROTECT, MOVE_TRICK_ROOM, ABILITY_TRACE, NATURE_MODEST);
+    BuildHardcodedMon(&gEnemyParty[1], SPECIES_LANDORUS_THERIAN, ITEM_ASSAULT_VEST,
+        MOVE_EARTHQUAKE, MOVE_ROCK_SLIDE, MOVE_U_TURN, MOVE_SUPERPOWER, ABILITY_INTIMIDATE, NATURE_ADAMANT);
+    BuildHardcodedMon(&gEnemyParty[2], SPECIES_HEATRAN, ITEM_SHUCA_BERRY,
+        MOVE_HEAT_WAVE, MOVE_EARTH_POWER, MOVE_PROTECT, MOVE_FLASH_CANNON, ABILITY_FLASH_FIRE, NATURE_MODEST);
+    BuildHardcodedMon(&gEnemyParty[3], SPECIES_TYRANITAR, ITEM_CHOPLE_BERRY,
+        MOVE_ROCK_SLIDE, MOVE_CRUNCH, MOVE_PROTECT, MOVE_EARTHQUAKE, ABILITY_SAND_STREAM, NATURE_ADAMANT);
+
+    CalculatePlayerPartyCount();
+    CalculateEnemyPartyCount();
+}
+
+void Champions_StartBattle(void)
+{
+    gChampionsModeActive = TRUE;
+    gSpecialVar_0x8004 = SPECIAL_BATTLE_CHAMPIONS;
+    DoSpecialTrainerBattle();
+}
+
+void Champions_OnBattleEnd(void)
+{
+    gChampionsModeActive = FALSE;
+    SetMainCallback2(CB2_ResultScreen);
+}
+
+static const u8 sText_Win[]  = _("YOU WON!");
+static const u8 sText_Lose[] = _("YOU LOST...");
+static const u8 sText_Draw[] = _("IT WAS A DRAW.");
+
+static void Task_ResultWaitA(u8 taskId)
+{
+    if (JOY_NEW(A_BUTTON))
+    {
+        FreeAllWindowBuffers();
+        SetMainCallback2(CB2_InitChampionsMenu);
+    }
+}
+
+static void CB2_ResultScreen(void)
+{
+    const u8 *msg;
+    switch (gMain.state)
+    {
+    case 0:
+        SetVBlankCallback(NULL);
+        DmaClearLarge16(3, (void *)(VRAM), VRAM_SIZE, 0x1000);
+        DmaClear32(3, OAM, OAM_SIZE);
+        DmaClear16(3, PLTT, PLTT_SIZE);
+        SetGpuReg(REG_OFFSET_DISPCNT, 0);
+        ResetBgsAndClearDma3BusyFlags(0);
+        InitBgsFromTemplates(0, sChampionsBgTemplates, ARRAY_COUNT(sChampionsBgTemplates));
+        InitWindows(sChampionsWinTemplates);
+        DeactivateAllTextPrinters();
+        ResetPaletteFade();
+        ResetTasks();
+        ResetSpriteData();
+        SetGpuReg(REG_OFFSET_DISPCNT, DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP);
+        ShowBg(0);
+        ShowBg(1);
+        gMain.state++;
+        break;
+    case 1:
+        LoadPalette(GetTextWindowPalette(1), BG_PLTT_ID(1), PLTT_SIZE_4BPP);
+        if (gBattleOutcome == B_OUTCOME_WON)       msg = sText_Win;
+        else if (gBattleOutcome == B_OUTCOME_LOST) msg = sText_Lose;
+        else                                       msg = sText_Draw;
+        PutWindowTilemap(WIN_MENU);
+        FillWindowPixelBuffer(WIN_MENU, PIXEL_FILL(1));
+        AddTextPrinterParameterized(WIN_MENU, FONT_NORMAL, msg, 8, 1, TEXT_SKIP_DRAW, NULL);
+        CopyWindowToVram(WIN_MENU, COPYWIN_FULL);
+        CreateTask(Task_ResultWaitA, 0);
+        SetVBlankCallback(VBlankCB);
+        SetMainCallback2(MainCB2);
+        gMain.state++;
+        break;
     }
 }

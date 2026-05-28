@@ -39,6 +39,7 @@
 #include "constants/moves.h"
 
 #include "rogue_baked.h"
+#include "rogue_champions.h"
 
 // EWRAM vars.
 EWRAM_DATA const struct BattleFrontierTrainer *gFacilityTrainers = NULL;
@@ -2034,6 +2035,11 @@ static void Task_StartBattleAfterTransition(u8 taskId)
     }
 }
 
+void CB2_ChampionsBattleEnd(void)
+{
+    Champions_OnBattleEnd();
+}
+
 void DoSpecialTrainerBattle(void)
 {
     s32 i;
@@ -2166,6 +2172,13 @@ void DoSpecialTrainerBattle(void)
         CreateTask(Task_StartBattleAfterTransition, 1);
         PlayMapChosenOrBattleBGM(0);
         BattleTransition_StartOnField(B_TRANSITION_BIG_POKEBALL);
+        break;
+    case SPECIAL_BATTLE_CHAMPIONS:
+        gBattleTypeFlags = BATTLE_TYPE_TRAINER | BATTLE_TYPE_DOUBLE;
+        gBattleScripting.specialTrainerBattleType = SPECIAL_BATTLE_CHAMPIONS;
+        BattleSetup_ConfigureAutomationTrainerBattle();
+        gMain.savedCallback = CB2_ChampionsBattleEnd;
+        SetMainCallback2(CB2_InitBattle);
         break;
     case SPECIAL_BATTLE_MULTI:
         if (gSpecialVar_0x8005 & MULTI_BATTLE_2_VS_WILD) // Player + AI against wild mon
