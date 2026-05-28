@@ -581,7 +581,10 @@ static void CB2_InitBattleInternal(void)
     if (!gIsDebugBattle)
 #endif
     {
-        gBattleTerrain = BattleSetup_GetTerrainId();
+        if (gBattleScripting.specialTrainerBattleType == SPECIAL_BATTLE_CHAMPIONS)
+            gBattleTerrain = BATTLE_TERRAIN_BUILDING;
+        else
+            gBattleTerrain = BattleSetup_GetTerrainId();
     }
     if (gBattleTypeFlags & BATTLE_TYPE_RECORDED)
         gBattleTerrain = BATTLE_TERRAIN_BUILDING;
