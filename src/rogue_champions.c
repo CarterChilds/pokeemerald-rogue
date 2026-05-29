@@ -46,8 +46,6 @@ enum {
 #define WIN_TITLE 0
 #define WIN_MENU  1
 
-#define CHAMPIONS_PARTY_SIZE 4  // mons brought into battle (chosen from a generated 6)
-
 static const struct BgTemplate sChampionsBgTemplates[] =
 {
     { .bg = 1, .charBaseIndex = 1, .mapBaseIndex = 30, .screenSize = 0, .paletteMode = 0, .priority = 0, .baseTile = 0 },
@@ -78,8 +76,12 @@ static void Task_MenuFadeIn(u8 taskId);
 static void Task_MenuInput(u8 taskId);
 static void DrawMenuRows(void);
 static void HighlightRow(u8 index);
-static void Champions_PrepareAutoTeams(void);
 static void CB2_ResultScreen(void);
+#if defined(ROGUE_DEBUG)
+static void Champions_AssertTeamValid(struct Pokemon *party, u8 n);
+#else
+#define Champions_AssertTeamValid(party, n) ((void)0)
+#endif
 
 static const u8 sText_DefaultPlayerName[] = _("PLAYER");
 
@@ -221,8 +223,13 @@ static void Task_MenuInput(u8 taskId)
         switch (selection)
         {
         case CHAMPIONS_MENU_BATTLE:
-            Champions_PrepareAutoTeams();
-            Champions_StartBattle();
+            Champions_GenerateTeam(gPlayerParty);
+            Champions_GenerateTeam(gEnemyParty);
+            CalculatePlayerPartyCount();
+            CalculateEnemyPartyCount();
+            Champions_AssertTeamValid(gPlayerParty, PARTY_SIZE);
+            Champions_AssertTeamValid(gEnemyParty, PARTY_SIZE);
+            Champions_DoSelectScreen(CB2_ChampionsAfterSelect);
             return;
         }
     }
@@ -318,32 +325,16 @@ static void Champions_AssertTeamValid(struct Pokemon *party, u8 n)
         }
     }
 }
-#else
-#define Champions_AssertTeamValid(party, n) ((void)0)
 #endif
 
-static void Champions_PrepareAutoTeams(void)
+void CB2_ChampionsAfterSelect(void)
 {
-    struct Pokemon temp[6];
     u8 i;
-
-    Champions_GenerateTeam(temp);
-    for (i = 0; i < PARTY_SIZE; i++)
-        ZeroMonData(&gPlayerParty[i]);
-    for (i = 0; i < CHAMPIONS_PARTY_SIZE; i++)
-        CopyMon(&gPlayerParty[i], &temp[i], sizeof(struct Pokemon));
-
-    Champions_GenerateTeam(temp);
-    for (i = 0; i < PARTY_SIZE; i++)
+    // AI heuristic: keep the first CHAMPIONS_PARTY_SIZE of its generated 6.
+    for (i = CHAMPIONS_PARTY_SIZE; i < PARTY_SIZE; i++)
         ZeroMonData(&gEnemyParty[i]);
-    for (i = 0; i < CHAMPIONS_PARTY_SIZE; i++)
-        CopyMon(&gEnemyParty[i], &temp[i], sizeof(struct Pokemon));
-
-    CalculatePlayerPartyCount();
     CalculateEnemyPartyCount();
-
-    Champions_AssertTeamValid(gPlayerParty, CHAMPIONS_PARTY_SIZE);
-    Champions_AssertTeamValid(gEnemyParty, CHAMPIONS_PARTY_SIZE);
+    Champions_StartBattle();
 }
 
 void Champions_StartBattle(void)
