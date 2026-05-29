@@ -50,6 +50,7 @@ static const struct WindowTemplate sSelectWinTemplates[] =
 
 static const u8 sText_Header[] = _("PICK 4");
 static const u8 sText_PickedPrefix[] = _("PICKED ");
+static const u8 sText_Slash4[] = _("/4");
 
 static MainCallback sOnConfirm;
 static u8 sCursor;
@@ -60,6 +61,7 @@ static u8 sIconSpriteIds[PARTY_SIZE];
 static void CB2_InitSelect(void);
 static void MainCB2(void);
 static void VBlankCB(void);
+static void DrawTitle(void);
 static void DrawList(void);
 static void HighlightRow(u8 index);
 static void CreateMonIcons(void);
@@ -129,9 +131,7 @@ static void CB2_InitSelect(void)
     case 3:
         PutWindowTilemap(SELECT_WIN_TITLE);
         PutWindowTilemap(SELECT_WIN_LIST);
-        FillWindowPixelBuffer(SELECT_WIN_TITLE, PIXEL_FILL(1));
-        AddTextPrinterParameterized(SELECT_WIN_TITLE, FONT_NORMAL, sText_Header, 8, 1, TEXT_SKIP_DRAW, NULL);
-        CopyWindowToVram(SELECT_WIN_TITLE, COPYWIN_FULL);
+        DrawTitle();
         DrawList();
         CreateMonIcons();
         HighlightRow(0);
@@ -161,6 +161,23 @@ static void VBlankCB(void)
     LoadOam();
     ProcessSpriteCopyRequests();
     TransferPlttBuffer();
+}
+
+// Title bar: static "PICK 4" on the left, live "PICKED n/4" on the right.
+static void DrawTitle(void)
+{
+    u8 buffer[16];
+    u8 *str = buffer;
+
+    FillWindowPixelBuffer(SELECT_WIN_TITLE, PIXEL_FILL(1));
+    AddTextPrinterParameterized(SELECT_WIN_TITLE, FONT_NORMAL, sText_Header, 8, 1, TEXT_SKIP_DRAW, NULL);
+
+    str = StringCopy(str, sText_PickedPrefix);
+    str = ConvertIntToDecimalStringN(str, sPickCount, STR_CONV_MODE_LEFT_ALIGN, 1);
+    str = StringCopy(str, sText_Slash4);
+    AddTextPrinterParameterized(SELECT_WIN_TITLE, FONT_NORMAL, buffer, 120, 1, TEXT_SKIP_DRAW, NULL);
+
+    CopyWindowToVram(SELECT_WIN_TITLE, COPYWIN_FULL);
 }
 
 static void DrawList(void)
@@ -195,18 +212,6 @@ static void DrawList(void)
 
         AddTextPrinterParameterized(SELECT_WIN_LIST, FONT_NORMAL, buffer, TEXT_X,
             (i * ROW_PITCH) + ROW_FIRST_Y - 16 + 1, TEXT_SKIP_DRAW, NULL);
-    }
-
-    // Footer: "PICKED n/4"
-    {
-        u8 *str = buffer;
-        str = StringCopy(str, sText_PickedPrefix);
-        *str++ = sPickCount + CHAR_0;
-        *str++ = CHAR_SLASH;
-        *str++ = CHAMPIONS_PARTY_SIZE + CHAR_0;
-        *str = EOS;
-        AddTextPrinterParameterized(SELECT_WIN_LIST, FONT_NORMAL, buffer, 8,
-            (PARTY_SIZE * ROW_PITCH) + ROW_FIRST_Y - 16 + 4, TEXT_SKIP_DRAW, NULL);
     }
 
     CopyWindowToVram(SELECT_WIN_LIST, COPYWIN_FULL);
@@ -270,12 +275,14 @@ static void TogglePick(u8 partyIdx)
         sPickCount--;
         PlaySE(SE_SELECT);
         DrawList();
+        DrawTitle();
     }
     else if (sPickCount < CHAMPIONS_PARTY_SIZE)
     {
         sPickOrder[sPickCount++] = partyIdx;
         PlaySE(SE_SELECT);
         DrawList();
+        DrawTitle();
     }
     else
     {
