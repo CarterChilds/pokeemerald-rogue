@@ -413,6 +413,10 @@ static void CB2_ResultScreen(void)
         AddTextPrinterParameterized(WIN_MENU, FONT_NORMAL, msg, 8, 1, TEXT_SKIP_DRAW, NULL);
         CopyWindowToVram(WIN_MENU, COPYWIN_FULL);
         CreateTask(Task_ResultWaitA, 0);
+        // Coming out of a battle the palette's faded buffer is left black, so fade
+        // in from black (rebuilding it from the loaded palette) like the menu does;
+        // without this the result screen renders fully black.
+        BeginNormalPaletteFade(PALETTES_ALL, 0, 0x10, 0, RGB_BLACK);
         SetVBlankCallback(VBlankCB);
         SetMainCallback2(MainCB2);
         gMain.state++;
