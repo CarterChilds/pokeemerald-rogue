@@ -14,9 +14,15 @@
 #include "sound.h"
 #include "pokemon.h"
 #include "pokemon_icon.h"
+#include "pokemon_summary_screen.h"
+#include "item.h"
+#include "data.h"
+#include "battle_main.h"
 #include "constants/rgb.h"
 #include "constants/songs.h"
 #include "constants/species.h"
+#include "constants/items.h"
+#include "constants/moves.h"
 #include "characters.h"
 #include "rogue_champions.h"
 
@@ -27,6 +33,7 @@
 
 #define SELECT_WIN_TITLE 0
 #define SELECT_WIN_LIST  1
+#define SELECT_WIN_PANEL 2
 
 // Row layout (must keep icon Y and text Y in sync).
 #define ROW_FIRST_Y   24   // pixel Y of the first row's top
@@ -34,6 +41,10 @@
 #define ICON_X        16
 #define ICON_Y_OFFSET 8     // icon vertical nudge to center on the row band
 #define TEXT_X        40
+
+// Left list extent. The detail panel lives to the right of this.
+// List window: tiles 2..13 (16..111px). Panel window: tiles 15..29 (120..239px).
+#define LIST_RIGHT_X  112   // pixel X where the list highlight band ends
 
 static const struct BgTemplate sSelectBgTemplates[] =
 {
@@ -43,14 +54,36 @@ static const struct BgTemplate sSelectBgTemplates[] =
 
 static const struct WindowTemplate sSelectWinTemplates[] =
 {
-    { .bg = 1, .tilemapLeft = 2, .tilemapTop = 1,  .width = 26, .height = 2,  .paletteNum = 1, .baseBlock = 2    },
-    { .bg = 0, .tilemapLeft = 2, .tilemapTop = 2,  .width = 26, .height = 18, .paletteNum = 1, .baseBlock = 0x36 },
+    { .bg = 1, .tilemapLeft = 2,  .tilemapTop = 1, .width = 26, .height = 2,  .paletteNum = 1, .baseBlock = 2     },
+    { .bg = 0, .tilemapLeft = 2,  .tilemapTop = 2, .width = 12, .height = 18, .paletteNum = 1, .baseBlock = 0x36  },
+    { .bg = 0, .tilemapLeft = 15, .tilemapTop = 3, .width = 15, .height = 16, .paletteNum = 1, .baseBlock = 0x10E },
     DUMMY_WIN_TEMPLATE
 };
 
 static const u8 sText_Header[] = _("PICK 4");
 static const u8 sText_PickedPrefix[] = _("PICKED ");
 static const u8 sText_Slash4[] = _("/4");
+static const u8 sText_HeldPrefix[] = _("Item: ");
+static const u8 sText_NoItem[] = _("Item: -");
+static const u8 sText_Space[] = _(" ");
+
+// EV stat labels in engine EV order: {HP, Atk, Def, Spe, SpA, SpD}.
+static const u8 sText_EV_HP[]  = _("HP");
+static const u8 sText_EV_Atk[] = _("Atk");
+static const u8 sText_EV_Def[] = _("Def");
+static const u8 sText_EV_Spe[] = _("Spe");
+static const u8 sText_EV_SpA[] = _("SpA");
+static const u8 sText_EV_SpD[] = _("SpD");
+static const u8 *const sEvStatLabels[NUM_STATS] =
+{
+    sText_EV_HP, sText_EV_Atk, sText_EV_Def, sText_EV_Spe, sText_EV_SpA, sText_EV_SpD,
+};
+// MON_DATA_*_EV ids in the same engine EV order.
+static const u8 sEvDataIds[NUM_STATS] =
+{
+    MON_DATA_HP_EV, MON_DATA_ATK_EV, MON_DATA_DEF_EV,
+    MON_DATA_SPEED_EV, MON_DATA_SPATK_EV, MON_DATA_SPDEF_EV,
+};
 
 static MainCallback sOnConfirm;
 static u8 sCursor;
@@ -63,6 +96,7 @@ static void MainCB2(void);
 static void VBlankCB(void);
 static void DrawTitle(void);
 static void DrawList(void);
+static void DrawPanel(u8 cursorIndex);
 static void HighlightRow(u8 index);
 static void CreateMonIcons(void);
 static void DestroyMonIcons(void);
@@ -131,8 +165,10 @@ static void CB2_InitSelect(void)
     case 3:
         PutWindowTilemap(SELECT_WIN_TITLE);
         PutWindowTilemap(SELECT_WIN_LIST);
+        PutWindowTilemap(SELECT_WIN_PANEL);
         DrawTitle();
         DrawList();
+        DrawPanel(0);
         CreateMonIcons();
         HighlightRow(0);
         gMain.state++;
@@ -180,6 +216,9 @@ static void DrawTitle(void)
     CopyWindowToVram(SELECT_WIN_TITLE, COPYWIN_FULL);
 }
 
+// Max species-name chars that fit in the (now narrow) list row text area.
+#define LIST_NAME_MAX 9
+
 static void DrawList(void)
 {
     u8 i;
@@ -198,30 +237,119 @@ static void DrawList(void)
 
         pick = GetPickNumber(i);
         if (pick != 0)
-        {
             *str++ = pick + CHAR_0; // "1".."4"
-            *str++ = CHAR_SPACE;
-        }
         else
-        {
             *str++ = CHAR_HYPHEN;
-            *str++ = CHAR_SPACE;
-        }
+        *str++ = CHAR_SPACE;
         *str = EOS;
-        StringAppend(buffer, GetSpeciesName(species));
+        // Truncate long species names so they don't run into the panel.
+        StringCopyN(str, GetSpeciesName(species), LIST_NAME_MAX);
+        str[LIST_NAME_MAX] = EOS;
 
-        AddTextPrinterParameterized(SELECT_WIN_LIST, FONT_NORMAL, buffer, TEXT_X,
-            (i * ROW_PITCH) + ROW_FIRST_Y - 16 + 1, TEXT_SKIP_DRAW, NULL);
+        AddTextPrinterParameterized(SELECT_WIN_LIST, FONT_SMALL_NARROW, buffer, TEXT_X - 4,
+            (i * ROW_PITCH) + ROW_FIRST_Y - 16 + 4, TEXT_SKIP_DRAW, NULL);
     }
 
     CopyWindowToVram(SELECT_WIN_LIST, COPYWIN_FULL);
+}
+
+// Right-side detail panel: shows the full set of the highlighted mon, read live
+// from gPlayerParty (not the data table). All strings are built on the stack.
+#define PANEL_X       2
+#define PANEL_LINE_H  11
+static void DrawPanel(u8 cursorIndex)
+{
+    struct Pokemon *mon = &gPlayerParty[cursorIndex];
+    u16 species = GetMonData(mon, MON_DATA_SPECIES);
+    u8 buffer[64];
+    u8 *str;
+    u8 line = 0;
+    u8 i;
+
+    FillWindowPixelBuffer(SELECT_WIN_PANEL, PIXEL_FILL(1));
+
+    if (species == SPECIES_NONE)
+    {
+        CopyWindowToVram(SELECT_WIN_PANEL, COPYWIN_FULL);
+        return;
+    }
+
+    // Species name (header).
+    AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, GetSpeciesName(species),
+        PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+    line++;
+
+    // Held item: "Item: <item name>" (or "Item: -" when none).
+    {
+        u16 item = GetMonData(mon, MON_DATA_HELD_ITEM);
+        if (item != ITEM_NONE)
+        {
+            str = StringCopy(buffer, sText_HeldPrefix);
+            StringCopy(str, ItemId_GetName(item));
+            AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, buffer,
+                PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+        }
+        else
+        {
+            AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, sText_NoItem,
+                PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+        }
+        line++;
+    }
+
+    // Ability name.
+    AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, gAbilityNames[GetMonAbility(mon)],
+        PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+    line++;
+
+    // Nature.
+    AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, gNatureNamePointers[GetNature(mon)],
+        PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+    line++;
+
+    // Compact EV summary: only nonzero EVs, e.g. "252Atk 252Spe 4HP".
+    str = buffer;
+    for (i = 0; i < NUM_STATS; i++)
+    {
+        u16 ev = GetMonData(mon, sEvDataIds[i]);
+        if (ev == 0)
+            continue;
+        if (str != buffer)
+            str = StringCopy(str, sText_Space);
+        str = ConvertIntToDecimalStringN(str, ev, STR_CONV_MODE_LEFT_ALIGN, 3);
+        str = StringCopy(str, sEvStatLabels[i]);
+    }
+    if (str == buffer)
+    {
+        *str++ = CHAR_HYPHEN;
+        *str = EOS;
+    }
+    AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, buffer,
+        PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+    line++;
+
+    // Moves (skip MOVE_NONE).
+    for (i = 0; i < MAX_MON_MOVES; i++)
+    {
+        u16 move = GetMonData(mon, MON_DATA_MOVE1 + i);
+        if (move == MOVE_NONE)
+            continue;
+        buffer[0] = CHAR_HYPHEN;
+        buffer[1] = CHAR_SPACE;
+        StringCopy(&buffer[2], gMoveNames[move]);
+        AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, buffer,
+            PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+        line++;
+    }
+
+    CopyWindowToVram(SELECT_WIN_PANEL, COPYWIN_FULL);
 }
 
 static void HighlightRow(u8 index)
 {
     // The list window starts at tilemapTop=2 (=16px). Rows start at ROW_FIRST_Y.
     u16 top = (index * ROW_PITCH) + ROW_FIRST_Y - 4;
-    SetGpuReg(REG_OFFSET_WIN0H, WIN_RANGE(8, DISPLAY_WIDTH - 8));
+    SetGpuReg(REG_OFFSET_WIN0H, WIN_RANGE(8, LIST_RIGHT_X));
     SetGpuReg(REG_OFFSET_WIN0V, WIN_RANGE(top, top + ROW_PITCH - 4));
 }
 
@@ -296,12 +424,14 @@ static void Task_SelectInput(u8 taskId)
     {
         sCursor--;
         HighlightRow(sCursor);
+        DrawPanel(sCursor);
         PlaySE(SE_SELECT);
     }
     else if (JOY_NEW(DPAD_DOWN) && sCursor < PARTY_SIZE - 1)
     {
         sCursor++;
         HighlightRow(sCursor);
+        DrawPanel(sCursor);
         PlaySE(SE_SELECT);
     }
     else if (JOY_NEW(A_BUTTON))
