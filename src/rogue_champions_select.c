@@ -390,9 +390,10 @@ static void HighlightRow(u8 index)
 }
 
 // OAM affine matrix diagonal for a uniform shrink. Affine matrices map screen->texture,
-// so the diagonal = 0x100 / scale: larger value = smaller sprite. 0x190 => scale 0x100/0x190
-// = 0.64x, shrinking the 32px mon icon to ~20.5px so rows at pitch 20 no longer overlap.
-#define ICON_SCALE_MATRIX 0x190
+// so the diagonal = 0x100 / scale: larger value = smaller sprite. 0x140 => scale 0x100/0x140
+// = 0.8x, shrinking the 32px mon icon to ~25.6px (less pixelated than a harder shrink; the
+// icons touch/overlap slightly at pitch 20, an accepted trade-off for clarity).
+#define ICON_SCALE_MATRIX 0x140
 
 // Shrink a freshly-created mon-icon sprite via hardware affine scaling. Mon icons carry
 // their own affineAnims (a 1.0x bounce), which BeginAffineAnim/ContinueAffineAnim would
