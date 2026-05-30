@@ -59,9 +59,15 @@ static const struct WindowTemplate sSelectWinTemplates[] =
     // Panel on BG1 (priority 0, NOT a BLDCNT darken target) so it renders bright like the
     // title bar. Shares charBaseIndex 1 with the other windows; baseBlock 0x10E sits above
     // the title (2..53) and list (54..269), so no char-VRAM collision. mapBaseIndex 30 (BG1).
-    { .bg = 1, .tilemapLeft = 14, .tilemapTop = 3, .width = 16, .height = 16, .paletteNum = 1, .baseBlock = 0x10E },
+    // width nudged 16->15 so the standard window frame's right border (drawn in the
+    // cell just outside the content) lands on col 29 instead of off-screen col 30.
+    { .bg = 1, .tilemapLeft = 14, .tilemapTop = 3, .width = 15, .height = 16, .paletteNum = 1, .baseBlock = 0x10E },
     DUMMY_WIN_TEMPLATE
 };
+
+// Themed backdrop: overwrites BG palette 0 color 0 (the screen backdrop) with a
+// deep navy so the bright framed white windows pop instead of sitting on black.
+static const u16 sBackdropColor[] = { RGB(6, 8, 20) };
 
 static const u8 sText_Header[] = _("PICK 4");
 static const u8 sText_PickedPrefix[] = _("PICKED ");
@@ -141,8 +147,10 @@ static void CB2_InitSelect(void)
         DeactivateAllTextPrinters();
         SetGpuReg(REG_OFFSET_WIN0H, 0);
         SetGpuReg(REG_OFFSET_WIN0V, 0);
-        SetGpuReg(REG_OFFSET_WININ, WININ_WIN0_BG0 | WININ_WIN0_BG1);
-        SetGpuReg(REG_OFFSET_WINOUT, WINOUT_WIN01_BG0 | WINOUT_WIN01_BG1 | WINOUT_WIN01_CLR);
+        // Include OBJ in both window regions so the mon icon sprites are not gated
+        // out (WIN0 enabled would otherwise hide all OBJ layers everywhere).
+        SetGpuReg(REG_OFFSET_WININ, WININ_WIN0_BG0 | WININ_WIN0_BG1 | WININ_WIN0_OBJ);
+        SetGpuReg(REG_OFFSET_WINOUT, WINOUT_WIN01_BG0 | WINOUT_WIN01_BG1 | WINOUT_WIN01_OBJ | WINOUT_WIN01_CLR);
         SetGpuReg(REG_OFFSET_BLDCNT, BLDCNT_TGT1_BG0 | BLDCNT_EFFECT_DARKEN);
         SetGpuReg(REG_OFFSET_BLDALPHA, 0);
         SetGpuReg(REG_OFFSET_BLDY, 4);
@@ -160,6 +168,11 @@ static void CB2_InitSelect(void)
         break;
     case 2:
         LoadPalette(GetTextWindowPalette(1), BG_PLTT_ID(1), PLTT_SIZE_4BPP);
+        // Standard window frame tiles + palette (palette 14, tiles at 0x214 — both
+        // free here; the screen's own windows use palette 1 and baseBlocks <= 0x20D).
+        LoadMessageBoxAndBorderGfx();
+        // Themed backdrop: overwrite BG palette 0, color 0 (the screen backdrop).
+        LoadPalette(sBackdropColor, BG_PLTT_ID(0) + 0, sizeof(sBackdropColor));
         LoadMonIconPalettes();
         gMain.state++;
         break;
@@ -167,11 +180,19 @@ static void CB2_InitSelect(void)
         PutWindowTilemap(SELECT_WIN_TITLE);
         PutWindowTilemap(SELECT_WIN_LIST);
         PutWindowTilemap(SELECT_WIN_PANEL);
+        // Frame the title and detail panel as bordered boxes. (The list window is
+        // intentionally left unframed: it is full-height/edge-flush and its rows are
+        // aligned to absolute-positioned icon sprites, so reframing it would clip the
+        // bottom row / desync the icons.)
+        DrawStdWindowFrame(SELECT_WIN_TITLE, FALSE);
+        DrawStdWindowFrame(SELECT_WIN_PANEL, FALSE);
         DrawTitle();
         DrawList();
         DrawPanel(0);
         CreateMonIcons();
         HighlightRow(0);
+        CopyBgTilemapBufferToVram(0);
+        CopyBgTilemapBufferToVram(1);
         gMain.state++;
         break;
     case 4:
