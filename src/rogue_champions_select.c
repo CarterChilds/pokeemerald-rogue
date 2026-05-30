@@ -35,11 +35,18 @@
 #define SELECT_WIN_LIST  1
 #define SELECT_WIN_PANEL 2
 
-// Row layout (must keep icon Y and text Y in sync).
-#define ROW_FIRST_Y   24   // pixel Y of the first row's top
-#define ROW_PITCH     24   // pixels between rows
+// Row layout (icon Y, text Y, and the WIN0 highlight band are ALL derived from
+// ROW_FIRST_Y/ROW_PITCH so they stay aligned). Mon icons are 32px tall and the OAM
+// is center-anchored, so the icon CENTER is i*PITCH + ROW_FIRST_Y + ICON_Y_OFFSET
+// (top = center-16, bottom = center+16). Tuned so all 6 rows are fully visible
+// between the title (~y26) and the screen bottom (y160):
+//   row 0 icon: center 40 -> top 24 (clears title), bottom 56
+//   row 5 icon: center 140 -> top 124, bottom 156 (<=160, no clip)
+// Pitch 20 < icon 32 means icons overlap ~12px, but that is transparent padding.
+#define ROW_FIRST_Y   24   // pixel Y baseline of the first row
+#define ROW_PITCH     20   // pixels between rows
 #define ICON_X        16
-#define ICON_Y_OFFSET 8     // icon vertical nudge to center on the row band
+#define ICON_Y_OFFSET 16    // icon-center offset from the row baseline
 #define TEXT_X        24    // row text x (window-relative; -4 used below => screen ~x36)
 
 // Left list extent. The detail panel lives to the right of this.
@@ -71,8 +78,9 @@ static const struct WindowTemplate sSelectWinTemplates[] =
 };
 
 // Themed backdrop: overwrites BG palette 0 color 0 (the screen backdrop) with a
-// deep navy so the bright framed white windows pop instead of sitting on black.
-static const u16 sBackdropColor[] = { RGB(6, 8, 20) };
+// clean near-black charcoal so the bright framed windows pop. (A full gradient/scene
+// background is planned for a later round and will replace this flat color.)
+static const u16 sBackdropColor[] = { RGB(3, 3, 5) };
 
 static const u8 sText_Header[] = _("PICK 4");
 static const u8 sText_Slash4[] = _("/4");
@@ -375,10 +383,10 @@ static void DrawPanel(u8 cursorIndex)
 
 static void HighlightRow(u8 index)
 {
-    // The list window starts at tilemapTop=2 (=16px). Rows start at ROW_FIRST_Y.
-    u16 top = (index * ROW_PITCH) + ROW_FIRST_Y - 4;
+    // Band brackets the row's text/icon, derived from the same pitch/baseline.
+    u16 top = (index * ROW_PITCH) + ROW_FIRST_Y;
     SetGpuReg(REG_OFFSET_WIN0H, WIN_RANGE(8, LIST_RIGHT_X));
-    SetGpuReg(REG_OFFSET_WIN0V, WIN_RANGE(top, top + ROW_PITCH - 4));
+    SetGpuReg(REG_OFFSET_WIN0V, WIN_RANGE(top, top + ROW_PITCH - 2));
 }
 
 static void CreateMonIcons(void)
