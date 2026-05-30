@@ -56,7 +56,10 @@ static const struct WindowTemplate sSelectWinTemplates[] =
 {
     { .bg = 1, .tilemapLeft = 2,  .tilemapTop = 1, .width = 26, .height = 2,  .paletteNum = 1, .baseBlock = 2     },
     { .bg = 0, .tilemapLeft = 2,  .tilemapTop = 2, .width = 12, .height = 18, .paletteNum = 1, .baseBlock = 0x36  },
-    { .bg = 0, .tilemapLeft = 15, .tilemapTop = 3, .width = 15, .height = 16, .paletteNum = 1, .baseBlock = 0x10E },
+    // Panel on BG1 (priority 0, NOT a BLDCNT darken target) so it renders bright like the
+    // title bar. Shares charBaseIndex 1 with the other windows; baseBlock 0x10E sits above
+    // the title (2..53) and list (54..269), so no char-VRAM collision. mapBaseIndex 30 (BG1).
+    { .bg = 1, .tilemapLeft = 14, .tilemapTop = 3, .width = 16, .height = 16, .paletteNum = 1, .baseBlock = 0x10E },
     DUMMY_WIN_TEMPLATE
 };
 
@@ -65,24 +68,22 @@ static const u8 sText_PickedPrefix[] = _("PICKED ");
 static const u8 sText_Slash4[] = _("/4");
 static const u8 sText_HeldPrefix[] = _("Item: ");
 static const u8 sText_NoItem[] = _("Item: -");
-static const u8 sText_Space[] = _(" ");
 
-// EV stat labels in engine EV order: {HP, Atk, Def, Spe, SpA, SpD}.
-static const u8 sText_EV_HP[]  = _("HP");
-static const u8 sText_EV_Atk[] = _("Atk");
-static const u8 sText_EV_Def[] = _("Def");
-static const u8 sText_EV_Spe[] = _("Spe");
-static const u8 sText_EV_SpA[] = _("SpA");
-static const u8 sText_EV_SpD[] = _("SpD");
-static const u8 *const sEvStatLabels[NUM_STATS] =
+// Computed-stat labels and their MON_DATA ids, in the panel's display order:
+// row0: HP, Atk | row1: Def, SpA | row2: SpD, Spe.
+static const u8 sText_Stat_HP[]  = _("HP");
+static const u8 sText_Stat_Atk[] = _("Atk");
+static const u8 sText_Stat_Def[] = _("Def");
+static const u8 sText_Stat_SpA[] = _("SpA");
+static const u8 sText_Stat_SpD[] = _("SpD");
+static const u8 sText_Stat_Spe[] = _("Spe");
+static const u8 *const sStatLabels[NUM_STATS] =
 {
-    sText_EV_HP, sText_EV_Atk, sText_EV_Def, sText_EV_Spe, sText_EV_SpA, sText_EV_SpD,
+    sText_Stat_HP, sText_Stat_Atk, sText_Stat_Def, sText_Stat_SpA, sText_Stat_SpD, sText_Stat_Spe,
 };
-// MON_DATA_*_EV ids in the same engine EV order.
-static const u8 sEvDataIds[NUM_STATS] =
+static const u8 sStatDataIds[NUM_STATS] =
 {
-    MON_DATA_HP_EV, MON_DATA_ATK_EV, MON_DATA_DEF_EV,
-    MON_DATA_SPEED_EV, MON_DATA_SPATK_EV, MON_DATA_SPDEF_EV,
+    MON_DATA_MAX_HP, MON_DATA_ATK, MON_DATA_DEF, MON_DATA_SPATK, MON_DATA_SPDEF, MON_DATA_SPEED,
 };
 
 static MainCallback sOnConfirm;
@@ -253,17 +254,32 @@ static void DrawList(void)
     CopyWindowToVram(SELECT_WIN_LIST, COPYWIN_FULL);
 }
 
-// Right-side detail panel: shows the full set of the highlighted mon, read live
-// from gPlayerParty (not the data table). All strings are built on the stack.
-#define PANEL_X       2
-#define PANEL_LINE_H  11
+// Right-side detail panel on BG1 (bright). Shows the highlighted mon's set, read
+// live from gPlayerParty. All strings are built on the stack. Every line shares the
+// same left x (PANEL_X) for clean alignment; the stat grid uses fixed sub-columns.
+#define PANEL_X        2     // common left margin for all lines
+#define PANEL_LINE_H   11    // uniform line height
+#define PANEL_GAP      5     // small gap inserted between groups
+#define STAT_COL1_VAL  26    // x of the left-column stat value
+#define STAT_COL2_LBL  62    // x of the right-column stat label
+#define STAT_COL2_VAL  88    // x of the right-column stat value
+
+static void PrintPanelStatCell(u8 labelX, u8 valX, u8 y, u8 statIndex, struct Pokemon *mon)
+{
+    u8 num[8];
+    AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, sStatLabels[statIndex],
+        labelX, y, TEXT_SKIP_DRAW, NULL);
+    ConvertIntToDecimalStringN(num, GetMonData(mon, sStatDataIds[statIndex]), STR_CONV_MODE_LEFT_ALIGN, 3);
+    AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, num,
+        valX, y, TEXT_SKIP_DRAW, NULL);
+}
+
 static void DrawPanel(u8 cursorIndex)
 {
     struct Pokemon *mon = &gPlayerParty[cursorIndex];
     u16 species = GetMonData(mon, MON_DATA_SPECIES);
     u8 buffer[64];
-    u8 *str;
-    u8 line = 0;
+    u8 y = 0;
     u8 i;
 
     FillWindowPixelBuffer(SELECT_WIN_PANEL, PIXEL_FILL(1));
@@ -274,72 +290,52 @@ static void DrawPanel(u8 cursorIndex)
         return;
     }
 
-    // Species name (header).
-    AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, GetSpeciesName(species),
-        PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
-    line++;
-
-    // Held item: "Item: <item name>" (or "Item: -" when none).
+    // Held item: "Item: <name>" (or "Item: -" when none).
     {
         u16 item = GetMonData(mon, MON_DATA_HELD_ITEM);
         if (item != ITEM_NONE)
         {
-            str = StringCopy(buffer, sText_HeldPrefix);
-            StringCopy(str, ItemId_GetName(item));
+            StringCopy(StringCopy(buffer, sText_HeldPrefix), ItemId_GetName(item));
             AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, buffer,
-                PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+                PANEL_X, y, TEXT_SKIP_DRAW, NULL);
         }
         else
         {
             AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, sText_NoItem,
-                PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
+                PANEL_X, y, TEXT_SKIP_DRAW, NULL);
         }
-        line++;
+        y += PANEL_LINE_H;
     }
 
-    // Ability name.
+    // Ability.
     AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, gAbilityNames[GetMonAbility(mon)],
-        PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
-    line++;
+        PANEL_X, y, TEXT_SKIP_DRAW, NULL);
+    y += PANEL_LINE_H;
 
     // Nature.
     AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, gNatureNamePointers[GetNature(mon)],
-        PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
-    line++;
+        PANEL_X, y, TEXT_SKIP_DRAW, NULL);
+    y += PANEL_LINE_H + PANEL_GAP;
 
-    // Compact EV summary: only nonzero EVs, e.g. "252Atk 252Spe 4HP".
-    str = buffer;
-    for (i = 0; i < NUM_STATS; i++)
+    // Computed-stat grid, 2 columns x 3 rows:  HP/Atk, Def/SpA, SpD/Spe.
+    // sStatLabels order is [HP, Atk, Def, SpA, SpD, Spe], so left=2i, right=2i+1.
+    for (i = 0; i < 3; i++)
     {
-        u16 ev = GetMonData(mon, sEvDataIds[i]);
-        if (ev == 0)
-            continue;
-        if (str != buffer)
-            str = StringCopy(str, sText_Space);
-        str = ConvertIntToDecimalStringN(str, ev, STR_CONV_MODE_LEFT_ALIGN, 3);
-        str = StringCopy(str, sEvStatLabels[i]);
+        PrintPanelStatCell(PANEL_X,       STAT_COL1_VAL, y, i * 2,     mon); // HP, Def, SpD
+        PrintPanelStatCell(STAT_COL2_LBL, STAT_COL2_VAL, y, i * 2 + 1, mon); // Atk, SpA, Spe
+        y += PANEL_LINE_H;
     }
-    if (str == buffer)
-    {
-        *str++ = CHAR_HYPHEN;
-        *str = EOS;
-    }
-    AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, buffer,
-        PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
-    line++;
+    y += PANEL_GAP;
 
-    // Moves (skip MOVE_NONE).
+    // Moves: plain names, all at the common left margin (skip MOVE_NONE).
     for (i = 0; i < MAX_MON_MOVES; i++)
     {
         u16 move = GetMonData(mon, MON_DATA_MOVE1 + i);
         if (move == MOVE_NONE)
             continue;
-        buffer[0] = CHAR_HYPHEN;
-        buffer[1] = CHAR_SPACE;
-        StringCopy(&buffer[2], gMoveNames[move]);
-        AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, buffer,
-            PANEL_X, line * PANEL_LINE_H, TEXT_SKIP_DRAW, NULL);
-        line++;
+        AddTextPrinterParameterized(SELECT_WIN_PANEL, FONT_SMALL_NARROW, gMoveNames[move],
+            PANEL_X, y, TEXT_SKIP_DRAW, NULL);
+        y += PANEL_LINE_H;
     }
 
     CopyWindowToVram(SELECT_WIN_PANEL, COPYWIN_FULL);
