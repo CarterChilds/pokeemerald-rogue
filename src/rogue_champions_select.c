@@ -40,11 +40,12 @@
 #define ROW_PITCH     24   // pixels between rows
 #define ICON_X        16
 #define ICON_Y_OFFSET 8     // icon vertical nudge to center on the row band
-#define TEXT_X        40
+#define TEXT_X        24    // row text x (window-relative; -4 used below => screen ~x36)
 
 // Left list extent. The detail panel lives to the right of this.
-// List window: tiles 2..13 (16..111px). Panel window: tiles 15..29 (120..239px).
-#define LIST_RIGHT_X  112   // pixel X where the list highlight band ends
+// List window: tiles 2..11 (16..95px). Panel left frame: col 13 (x104). Gap: col 12.
+// Highlight band ends before the panel's left frame so they never touch.
+#define LIST_RIGHT_X  100   // pixel X where the list highlight band ends
 
 static const struct BgTemplate sSelectBgTemplates[] =
 {
@@ -54,8 +55,12 @@ static const struct BgTemplate sSelectBgTemplates[] =
 
 static const struct WindowTemplate sSelectWinTemplates[] =
 {
-    { .bg = 1, .tilemapLeft = 2,  .tilemapTop = 1, .width = 26, .height = 2,  .paletteNum = 1, .baseBlock = 2     },
-    { .bg = 0, .tilemapLeft = 2,  .tilemapTop = 2, .width = 12, .height = 18, .paletteNum = 1, .baseBlock = 0x36  },
+    // Title: only spans the left area above the list (cols 2..13, frame col 1 & 14)
+    // so neither its content ("PICK 4  n/4") nor its frame sits under the panel.
+    { .bg = 1, .tilemapLeft = 2,  .tilemapTop = 1, .width = 12, .height = 2,  .paletteNum = 1, .baseBlock = 2     },
+    // List: cols 2..11 (x16..95). Ends a full tile before the panel's left frame
+    // (col 13) so truncated names can't run under the panel.
+    { .bg = 0, .tilemapLeft = 2,  .tilemapTop = 2, .width = 10, .height = 18, .paletteNum = 1, .baseBlock = 0x36  },
     // Panel on BG1 (priority 0, NOT a BLDCNT darken target) so it renders bright like the
     // title bar. Shares charBaseIndex 1 with the other windows; baseBlock 0x10E sits above
     // the title (2..53) and list (54..269), so no char-VRAM collision. mapBaseIndex 30 (BG1).
@@ -70,7 +75,6 @@ static const struct WindowTemplate sSelectWinTemplates[] =
 static const u16 sBackdropColor[] = { RGB(6, 8, 20) };
 
 static const u8 sText_Header[] = _("PICK 4");
-static const u8 sText_PickedPrefix[] = _("PICKED ");
 static const u8 sText_Slash4[] = _("/4");
 static const u8 sText_HeldPrefix[] = _("Item: ");
 static const u8 sText_NoItem[] = _("Item: -");
@@ -164,6 +168,12 @@ static void CB2_InitSelect(void)
         ScanlineEffect_Stop();
         ResetTasks();
         ResetSpriteData();
+        // Clear the sprite-palette tag table. We DMA-clear all palette RAM in case 0,
+        // but ResetSpriteData does NOT free sprite-palette tags. Without this, any mon
+        // icon palette tag still registered from the previous screen stays "allocated",
+        // so LoadSpritePalette (called by LoadMonIconPalettes) skips reloading its color
+        // data and the icons render from now-zeroed (solid black) palette RAM.
+        FreeAllSpritePalettes();
         gMain.state++;
         break;
     case 2:
@@ -221,7 +231,8 @@ static void VBlankCB(void)
     TransferPlttBuffer();
 }
 
-// Title bar: static "PICK 4" on the left, live "PICKED n/4" on the right.
+// Title bar (now left-only, above the list): "PICK 4" then the live "n/4" counter
+// right after it, both inside x8..x96 so neither sits under the detail panel.
 static void DrawTitle(void)
 {
     u8 buffer[16];
@@ -230,10 +241,10 @@ static void DrawTitle(void)
     FillWindowPixelBuffer(SELECT_WIN_TITLE, PIXEL_FILL(1));
     AddTextPrinterParameterized(SELECT_WIN_TITLE, FONT_NORMAL, sText_Header, 8, 1, TEXT_SKIP_DRAW, NULL);
 
-    str = StringCopy(str, sText_PickedPrefix);
-    str = ConvertIntToDecimalStringN(str, sPickCount, STR_CONV_MODE_LEFT_ALIGN, 1);
+    // Compact "n/4" counter just to the right of "PICK 4".
+    str = ConvertIntToDecimalStringN(buffer, sPickCount, STR_CONV_MODE_LEFT_ALIGN, 1);
     str = StringCopy(str, sText_Slash4);
-    AddTextPrinterParameterized(SELECT_WIN_TITLE, FONT_NORMAL, buffer, 120, 1, TEXT_SKIP_DRAW, NULL);
+    AddTextPrinterParameterized(SELECT_WIN_TITLE, FONT_NORMAL, buffer, 64, 1, TEXT_SKIP_DRAW, NULL);
 
     CopyWindowToVram(SELECT_WIN_TITLE, COPYWIN_FULL);
 }
