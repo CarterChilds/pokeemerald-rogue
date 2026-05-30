@@ -389,6 +389,33 @@ static void HighlightRow(u8 index)
     SetGpuReg(REG_OFFSET_WIN0V, WIN_RANGE(top, top + ROW_PITCH - 2));
 }
 
+// OAM affine matrix diagonal for a uniform shrink. Affine matrices map screen->texture,
+// so the diagonal = 0x100 / scale: larger value = smaller sprite. 0x190 => scale 0x100/0x190
+// = 0.64x, shrinking the 32px mon icon to ~20.5px so rows at pitch 20 no longer overlap.
+#define ICON_SCALE_MATRIX 0x190
+
+// Shrink a freshly-created mon-icon sprite via hardware affine scaling. Mon icons carry
+// their own affineAnims (a 1.0x bounce), which BeginAffineAnim/ContinueAffineAnim would
+// otherwise apply every frame and clobber our matrix. We pin the anim engine off for this
+// sprite (affineAnimBeginning=FALSE + affineAnimPaused=TRUE => ContinueAffineAnim returns
+// early with delayCounter==0) and write the scale matrix directly. NORMAL mode is correct
+// for a pure shrink (no corner clipping), and it keeps the icon centered in its old 32px
+// box, so the visual center stays on the row baseline (no x/y nudge needed).
+static void ShrinkIconSprite(u8 spriteId)
+{
+    struct Sprite *sprite = &gSprites[spriteId];
+    u8 matrixNum = AllocOamMatrix();
+
+    if (matrixNum == 0xFF)
+        return; // out of matrix slots; leave the icon at full size rather than corrupt slot 0
+
+    sprite->oam.affineMode = ST_OAM_AFFINE_NORMAL;
+    sprite->oam.matrixNum = matrixNum;
+    sprite->affineAnimBeginning = FALSE;
+    sprite->affineAnimPaused = TRUE;
+    SetOamMatrix(matrixNum, ICON_SCALE_MATRIX, 0, 0, ICON_SCALE_MATRIX);
+}
+
 static void CreateMonIcons(void)
 {
     u8 i;
@@ -404,6 +431,7 @@ static void CreateMonIcons(void)
             (i * ROW_PITCH) + ROW_FIRST_Y + ICON_Y_OFFSET, 0,
             GetMonData(&gPlayerParty[i], MON_DATA_PERSONALITY),
             GetMonGender(&gPlayerParty[i]));
+        ShrinkIconSprite(sIconSpriteIds[i]);
     }
 }
 
@@ -414,7 +442,10 @@ static void DestroyMonIcons(void)
     {
         if (sIconSpriteIds[i] != SPRITE_NONE)
         {
-            FreeAndDestroyMonIconSprite(&gSprites[sIconSpriteIds[i]]);
+            struct Sprite *sprite = &gSprites[sIconSpriteIds[i]];
+            if (sprite->oam.affineMode & ST_OAM_AFFINE_ON_MASK)
+                FreeOamMatrix(sprite->oam.matrixNum);
+            FreeAndDestroyMonIconSprite(sprite);
             sIconSpriteIds[i] = SPRITE_NONE;
         }
     }
