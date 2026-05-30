@@ -271,7 +271,19 @@ static void BuildMonFromSet(struct Pokemon *mon, const struct ChampionsMonSet *s
     set.ability = s->ability;
     set.nature = s->nature;
 
+    rules.skipMoves = TRUE; // we set the exact authored moves ourselves below
+
     Rogue_ApplyMonCompetitiveSet(mon, 50, &set, &rules);
+
+    // Force the exact 4 authored moves (SetMonMoveSlot also sets correct PP).
+    {
+        u8 zero = 0;
+        u8 mi;
+        SetMonData(mon, MON_DATA_PP_BONUSES, &zero);
+        for (mi = 0; mi < MAX_MON_MOVES; mi++)
+            SetMonMoveSlot(mon, s->moves[mi], mi);
+    }
+
     CalculateMonStats(mon); // refresh stats after EV/IV writes
 }
 
